@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Domino Flow - Shuffle Mode</title>
+    <style>
+        :root {
+            --bg: #1a1c23;
+            --card: #fdfcf0;
+            --green: #4CAF50;
+            --blue: #2196F3;
+            --gold: #f1c40f;
+            --danger: #e74c3c;
+        }
+
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background-color: var(--bg);
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 0;
+            padding: 10px;
+            user-select: none;
+        }
+
+        #header-panel {
+            padding: 20px;
+            margin-bottom: 5px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 300px;
+        }
+
+        .node {
+            width: 80px;
+            height: 80px;
+            background: var(--card);
+            border-radius: 18px;
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            grid-template-rows: repeat(3, 1fr);
+            padding: 10px;
+            gap: 5px;
+            box-shadow: 0 0 35px rgba(255,255,255,0.1);
+        }
+
+        .domino {
+            width: 110px;
+            height: 60px;
+            background: var(--card);
+            border-radius: 10px;
+            display: flex;
+            cursor: pointer;
+            border: 3px solid transparent;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.4);
+            transition: 0.1s;
+        }
+
+        .side {
+            flex: 1;
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            grid-template-rows: repeat(3, 1fr);
+            padding: 4px;
+            gap: 2px;
+            pointer-events: none;
+        }
+        .side:first-child { border-right: 1px solid #ddd; }
+
+        .dot { width: 8px; height: 8px; border-radius: 50%; margin: auto; }
+        .dot-active { background: #222; }
+
+        #bench-container {
+            background: rgba(255,255,255,0.07);
+            padding: 15px;
+            border-radius: 20px;
+            margin-bottom: 25px;
+            border: 1px solid #444;
+            width: 380px;
+        }
+
+        #bench { display: flex; gap: 12px; min-height: 65px; justify-content: center; }
+
+        #board {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+        }
+
+        .column { display: flex; flex-direction: column; gap: 12px; align-items: center; }
+        
+        .domino.active { border-color: var(--gold); }
+        .domino.bench-active { border-color: #fff; box-shadow: 0 0 20px rgba(255,255,255,0.3); }
+        .domino.inactive { opacity: 0.1; pointer-events: none; }
+        
+        .slot { width: 110px; height: 60px; border: 2px dashed #444; border-radius: 10px; }
+
+        #status { font-weight: bold; color: var(--gold); margin-bottom: 10px; height: 30px; text-align: center; font-size: 1.2em;}
+        .fail-text { color: var(--danger) !important; }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-top: 20px;
+        }
+
+        button {
+            padding: 12px 25px;
+            border: none;
+            color: white;
+            border-radius: 25px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .btn-restart { background: #27ae60; }
+        .btn-shuffle { background: #f39c12; }
+        button:active { transform: scale(0.95); }
+    </style>
+</head>
+<body>
+
+    <h2 style="margin: 5px 0;">DOMINO FLOW</h2>
+    <div id="status">Sıkışırsan karıştır!</div>
+
+    <div id="header-panel">
+        <div id="target-container"></div>
+    </div>
+
+    <div id="bench-container">
+        <div id="bench"></div>
+    </div>
+
+    <div id="board">
+        <div class="column" id="col-0"></div>
+        <div class="column" id="col-1"></div>
+        <div class="column" id="col-2"></div>
+    </div>
+
+    <div class="controls">
+        <button class="btn-shuffle" onclick="shuffleQueue()">🔀 Karıştır (Shuffle)</button>
+        <button class="btn-restart" onclick="initGame()">Yeniden Başlat</button>
+    </div>
+
+<script>
+    let currentRef = null; 
+    let isSingleNode = false;
+    let columns = [[],[],[]];
+    let bench = [];
+    let isGameOver = false;
+    const MAX_BENCH = 3;
+    const COLORS = { GREEN: '#4CAF50', BLUE: '#2196F3' };
+
+    function getDots(n) {
+        const p = { 0:[], 1:[4], 2:[0,8], 3:[0,4,8], 4:[0,2,6,8], 5:[0,2,4,6,8], 6:[0,2,3,5,6,8] };
+        return p[n] || [];
+    }
+
+    function createSideHTML(val, color) {
+        const side = document.createElement('div');
+        side.className = 'side';
+        const dots = getDots(val);
+        for(let i=0; i<9; i++){
+            const dot = document.createElement('div');
+            dot.className = 'dot';
+            if(dots.includes(i)) {
+                dot.classList.add('dot-active');
+                dot.style.backgroundColor = color;
+            }
+            side.appendChild(dot);
+        }
+        return side;
+    }
+
+    function updateUI() {
+        const container = document.getElementById('target-container');
+        container.innerHTML = '';
+
+        if(!isSingleNode) {
+            const dom = document.createElement('div');
+            dom.className = 'domino';
+            dom.appendChild(createSideHTML(currentRef.left.val, currentRef.left.color));
+            dom.appendChild(createSideHTML(currentRef.right.val, currentRef.right.color));
+            container.appendChild(dom);
+        } else {
+            const node = document.createElement('div');
+            node.className = 'node';
+            node.style.boxShadow = `0 0 25px ${currentRef.color}88`;
+            const dots = getDots(currentRef.val);
+            for(let i=0; i<9; i++){
+                const dot = document.createElement('div');
+                dot.className = 'dot';
+                if(dots.includes(i)) {
+                    dot.classList.add('dot-active');
+                    dot.style.backgroundColor = currentRef.color;
+                }
+                node.appendChild(dot);
+            }
+            container.appendChild(node);
+        }
+        renderBench();
+        renderBoard();
+    }
+
+    function isStrictMatch(sideVal, sideColor, targetVal, targetColor) {
+        if (sideVal === 0 && targetVal === 0) return true;
+        return (sideVal === targetVal && sideColor === targetColor);
+    }
+
+    function handleAction(clicked, fromBench) {
+        if(isGameOver) return;
+
+        let matchFound = false;
+        let nextTarget = { val: null, color: null };
+
+        if(!isSingleNode) {
+            if(isStrictMatch(clicked.left, COLORS.GREEN, currentRef.left.val, currentRef.left.color)) {
+                nextTarget = { val: clicked.right, color: COLORS.BLUE };
+                matchFound = true;
+            } else if(isStrictMatch(clicked.right, COLORS.BLUE, currentRef.right.val, currentRef.right.color)) {
+                nextTarget = { val: clicked.left, color: COLORS.GREEN };
+                matchFound = true;
+            } else if(isStrictMatch(clicked.left, COLORS.GREEN, currentRef.right.val, currentRef.right.color)) {
+                nextTarget = { val: clicked.right, color: COLORS.BLUE };
+                matchFound = true;
+            } else if(isStrictMatch(clicked.right, COLORS.BLUE, currentRef.left.val, currentRef.left.color)) {
+                nextTarget = { val: clicked.left, color: COLORS.GREEN };
+                matchFound = true;
+            }
+        } else {
+            if(isStrictMatch(clicked.left, COLORS.GREEN, currentRef.val, currentRef.color)) {
+                nextTarget = { val: clicked.right, color: COLORS.BLUE };
+                matchFound = true;
+            } else if(isStrictMatch(clicked.right, COLORS.BLUE, currentRef.val, currentRef.color)) {
+                nextTarget = { val: clicked.left, color: COLORS.GREEN };
+                matchFound = true;
+            }
+        }
+
+        if(matchFound) {
+            currentRef = nextTarget;
+            isSingleNode = true;
+            if(fromBench) {
+                bench = bench.filter(b => b.id !== clicked.id);
+            } else {
+                removeFromCols(clicked.id);
+            }
+            document.getElementById('status').innerText = "Eşleşti!";
+        } else {
+            if(!fromBench) {
+                if(bench.length < MAX_BENCH) {
+                    removeFromCols(clicked.id);
+                    bench.push(clicked);
+                    document.getElementById('status').innerText = "Yedeğe alındı.";
+                } else {
+                    checkFail(true);
+                    return;
+                }
+            }
+        }
+        checkFail(false);
+        updateUI();
+    }
+
+    // YENİ: Shuffle Fonksiyonu
+    function shuffleQueue() {
+        if(isGameOver) return;
+        
+        // 1. Tüm sütunlardaki taşları tek bir diziye topla
+        let allDominos = [];
+        for(let i=0; i<3; i++) {
+            allDominos = allDominos.concat(columns[i]);
+            columns[i] = []; // Mevcut sütunları temizle
+        }
+
+        // 2. Diziyi karıştır (Fisher-Yates)
+        for (let i = allDominos.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [allDominos[i], allDominos[j]] = [allDominos[j], allDominos[i]];
+        }
+
+        // 3. Taşları tekrar sütunlara dağıt
+        let colIdx = 0;
+        allDominos.forEach(d => {
+            columns[colIdx].push(d);
+            colIdx = (colIdx + 1) % 3;
+        });
+
+        document.getElementById('status').innerText = "Kuyruk karıştırıldı!";
+        updateUI();
+        checkFail(false); // Yeni dizilimde hamle gelmiş olabilir, kontrol et
+    }
+
+    function checkFail(forced) {
+        const activeBoard = columns.map(c => c[0]).filter(Boolean);
+        const allPlayable = [...activeBoard, ...bench];
+        
+        let hasMove = false;
+        allPlayable.forEach(d => {
+            if(!isSingleNode) {
+                if(isStrictMatch(d.left, COLORS.GREEN, currentRef.left.val, currentRef.left.color) || 
+                   isStrictMatch(d.right, COLORS.BLUE, currentRef.right.val, currentRef.right.color) ||
+                   isStrictMatch(d.left, COLORS.GREEN, currentRef.right.val, currentRef.right.color) ||
+                   isStrictMatch(d.right, COLORS.BLUE, currentRef.left.val, currentRef.left.color)) hasMove = true;
+            } else {
+                if(isStrictMatch(d.left, COLORS.GREEN, currentRef.val, currentRef.color) ||
+                   isStrictMatch(d.right, COLORS.BLUE, currentRef.val, currentRef.color)) hasMove = true;
+            }
+        });
+
+        if(columns.flat().length === 0 && bench.length === 0) {
+            document.getElementById('status').innerText = "LEVEL CLEAR!";
+            isGameOver = true;
+        } else if (forced || (!hasMove && bench.length >= MAX_BENCH)) {
+            document.getElementById('status').innerText = "HAMLE KALMADI!";
+            document.getElementById('status').classList.add('fail-text');
+            isGameOver = true;
+        }
+    }
+
+    function renderDomino(data, className, fromBench) {
+        const div = document.createElement('div');
+        div.className = `domino ${className}`;
+        div.appendChild(createSideHTML(data.left, COLORS.GREEN));
+        div.appendChild(createSideHTML(data.right, COLORS.BLUE));
+        div.onclick = () => handleAction(data, fromBench);
+        return div;
+    }
+
+    function renderBench() {
+        const div = document.getElementById('bench');
+        div.innerHTML = '';
+        for(let i = 0; i < MAX_BENCH; i++) {
+            if(bench[i]) {
+                div.appendChild(renderDomino(bench[i], 'bench-active', true));
+            } else {
+                const s = document.createElement('div');
+                s.className = 'slot';
+                div.appendChild(s);
+            }
+        }
+    }
+
+    function renderBoard() {
+        for(let i = 0; i < 3; i++) {
+            const col = document.getElementById(`col-${i}`);
+            col.innerHTML = '';
+            columns[i].forEach((d, idx) => {
+                const status = (idx === 0) ? 'active' : 'inactive';
+                const dom = renderDomino(d, status, false);
+                col.appendChild(dom);
+            });
+        }
+    }
+
+    function removeFromCols(id) { for(let i = 0; i < 3; i++) columns[i] = columns[i].filter(c => c.id !== id); }
+
+    function initGame() {
+        columns = [[],[],[]]; bench = []; isSingleNode = false; isGameOver = false;
+        document.getElementById('status').classList.remove('fail-text');
+        document.getElementById('status').innerText = "Hedefi takip et!";
+        
+        currentRef = { 
+            left: { val: Math.floor(Math.random()*7), color: COLORS.GREEN }, 
+            right: { val: Math.floor(Math.random()*7), color: COLORS.BLUE } 
+        };
+
+        for(let i = 0; i < 3; i++) {
+            for(let j = 0; j < 6; j++) {
+                columns[i].push({ left: Math.floor(Math.random()*7), right: Math.floor(Math.random()*7), id: Math.random() });
+            }
+        }
+        updateUI();
+    }
+    initGame();
+</script>
+</body>
+</html>
